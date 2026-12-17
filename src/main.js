@@ -124,11 +124,11 @@ function navFor(role) {
   if (role === 'admin') {
     return [
       ['/admin', 'Overview', 'monitoring'],
-      ['/admin/customers', 'Customer management', 'group'],
-      ['/admin/providers', 'Provider management', 'storefront'],
-      ['/admin/verification', 'Provider verification', 'verified_user'],
-      ['/admin/bookings', 'Booking management', 'receipt_long'],
-      ['/admin/complaints', 'Complaint management', 'flag'],
+      ['/admin/customers', 'Customer Management', 'group'],
+      ['/admin/providers', 'Provider Management', 'storefront'],
+      ['/admin/verification', 'Provider Verification', 'verified_user'],
+      ['/admin/bookings', 'Booking Management', 'receipt_long'],
+      ['/admin/complaints', 'Complaint Management', 'flag'],
     ];
   }
   return [
