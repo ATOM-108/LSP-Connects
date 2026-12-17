@@ -119,19 +119,9 @@ export async function renderLogin(ctx) {
   };
 }
 
-export async function renderRegister(ctx) {
+export function renderRegister(ctx) {
   const role = ctx.params[0] === 'provider' ? 'provider' : 'customer';
   const isProvider = role === 'provider';
-  let categories = [];
-  try {
-    categories = await listCategories();
-  } catch {
-    categories = [];
-  }
-
-  const categoryOptions = categories
-    .map((category) => `<option value="${esc(category.id)}">${esc(category.name)}</option>`)
-    .join('');
 
   return {
     title: `Register as ${role}`,
@@ -185,7 +175,6 @@ export async function renderRegister(ctx) {
                         <label for="categoryId">Primary service category</label>
                         <select class="input" id="categoryId" name="categoryId">
                           <option value="">Select a category</option>
-                          ${categoryOptions}
                         </select>
                       </div>
                       <div class="field">
@@ -218,6 +207,25 @@ export async function renderRegister(ctx) {
       const form = root.querySelector('#register-form');
       const errorBox = root.querySelector('#register-error');
       const infoBox = root.querySelector('#register-info');
+
+      // Load the category list after the form is visible, so a slow data
+      // request never delays the registration screen or its password toggle.
+      if (isProvider) {
+        const categorySelect = root.querySelector('#categoryId');
+        if (categorySelect) {
+          listCategories()
+            .then((categories) => {
+              if (!categorySelect.isConnected) return;
+              for (const category of categories) {
+                const option = document.createElement('option');
+                option.value = category.id;
+                option.textContent = category.name;
+                categorySelect.appendChild(option);
+              }
+            })
+            .catch(() => {});
+        }
+      }
 
       form.addEventListener('submit', async (event) => {
         event.preventDefault();
