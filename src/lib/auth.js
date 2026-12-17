@@ -84,7 +84,7 @@ export function friendlyError(error) {
   const code = error?.code || '';
   if (/Invalid login credentials/i.test(message)) return 'Email or password is incorrect.';
   if (/Email not confirmed/i.test(message)) {
-    return 'This email address is not confirmed yet. Open the confirmation link sent to your inbox, or disable "Confirm email" in Supabase Authentication settings for the demo.';
+    return 'This email address is not confirmed yet. Open the confirmation link sent to your inbox, then sign in again.';
   }
   if (/User already registered/i.test(message)) {
     return 'An account already exists with this email. Try signing in instead.';
@@ -96,7 +96,7 @@ export function friendlyError(error) {
     return 'A record with these details already exists.';
   }
   if (code === '42501' || /row-level security|permission denied/i.test(message)) {
-    return 'The database blocked this action. Apply the policies in supabase/schema.sql for this project.';
+    return 'You do not have permission to perform this action. If you believe this is a mistake, contact LSP Connect support.';
   }
   if (code === '23503' || /foreign key/i.test(message)) {
     return 'This record is linked to missing data (for example a deleted profile). Please refresh and try again.';

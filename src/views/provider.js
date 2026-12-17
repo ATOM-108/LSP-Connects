@@ -91,7 +91,7 @@ export async function renderDashboard(ctx) {
         <div>
           <div class="eyebrow">Provider dashboard</div>
           <h1>${esc(businessName)}</h1>
-          <p>Incoming customer bookings for your provider profile, loaded from Supabase.</p>
+          <p>Incoming customer bookings for your provider profile.</p>
         </div>
         <div class="btn-row">
           <button class="btn ghost" data-action="reload">${icon('refresh')} Refresh</button>
@@ -294,7 +294,7 @@ export async function renderBookingDetail(ctx) {
         <div>
           <div class="eyebrow">Booking ${esc(String(booking.id).slice(0, 8))}</div>
           <h1>${esc(customer?.fullName || 'Customer request')}</h1>
-          <p>Received ${esc(booking.createdAt ? formatDate(booking.createdAt) : 'just now')} · status updates save to Supabase.</p>
+          <p>Received ${esc(booking.createdAt ? formatDate(booking.createdAt) : 'just now')} · status updates are shared with your customer.</p>
         </div>
         <div class="btn-row">
           <button class="btn ghost" data-action="reload">${icon('refresh')} Refresh</button>

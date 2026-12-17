@@ -155,6 +155,20 @@ small { color: var(--muted); }
 textarea.input { min-height: 96px; resize: vertical; }
 .form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
 
+/* ------------------------------------------------------- password toggle */
+.password-wrap { position: relative; display: block; }
+.password-wrap .input { padding-right: 44px; }
+.password-toggle {
+  position: absolute; top: 50%; right: 6px; transform: translateY(-50%);
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; padding: 0; border: none; border-radius: var(--radius-sm);
+  background: transparent; color: var(--faint); cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+}
+.password-toggle:hover { color: var(--primary); background: rgba(255, 182, 139, 0.12); }
+.password-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.password-toggle .material-symbols-outlined { font-size: 20px; line-height: 1; }
+
 /* ------------------------------------------------------------------- badges */
 .badge {
   display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;

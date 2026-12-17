@@ -198,3 +198,38 @@ export function on(root, eventName, selector, handler) {
     if (target && root.contains(target)) handler(event, target);
   });
 }
+
+/* -------------------------------------------------------- password fields */
+
+// Wraps every password input inside `root` with its own Show/Hide eye button.
+// Safe to call after each render: inputs already upgraded are skipped, and a
+// freshly rendered view starts hidden again because the markup is re-created.
+export function enhancePasswordFields(root = document) {
+  const inputs = root.querySelectorAll('input[type="password"]:not([data-pw-toggle])');
+  inputs.forEach((input) => {
+    input.dataset.pwToggle = 'true';
+    const wrapper = document.createElement('div');
+    wrapper.className = 'password-wrap';
+    input.parentNode.insertBefore(wrapper, input);
+    wrapper.appendChild(input);
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'password-toggle';
+    button.setAttribute('aria-label', 'Show password');
+    button.setAttribute('aria-pressed', 'false');
+    button.title = 'Show password';
+    button.innerHTML = icon('visibility');
+    wrapper.appendChild(button);
+
+    button.addEventListener('click', () => {
+      const shown = input.type === 'text';
+      input.type = shown ? 'password' : 'text';
+      button.setAttribute('aria-pressed', String(!shown));
+      button.setAttribute('aria-label', shown ? 'Show password' : 'Hide password');
+      button.title = shown ? 'Show password' : 'Hide password';
+      button.innerHTML = icon(shown ? 'visibility' : 'visibility_off');
+    });
+  });
+  return inputs.length;
+}

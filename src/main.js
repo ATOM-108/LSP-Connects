@@ -2,7 +2,7 @@ import './styles.css';
 import { loadIdentity, signOut } from './lib/auth.js';
 import { getProviderForUser, watchBookings } from './lib/api.js';
 import { isSupabaseConfigured } from './lib/supabaseClient.js';
-import { esc, icon, initials, toast, confirmDialog } from './ui.js';
+import { esc, icon, initials, toast, confirmDialog, enhancePasswordFields } from './ui.js';
 
 import * as landingView from './views/landing.js';
 import * as authView from './views/auth.js';
@@ -163,8 +163,8 @@ function shellHtml(path, role) {
       <main id="view" class="page"></main>
       <footer class="footer">
         <div class="inner">
-          <span>© ${new Date().getFullYear()} LSP Connect · Final-year project demonstration</span>
-          <span>Data stored in Supabase · Customer &amp; Provider modules</span>
+          <span>© ${new Date().getFullYear()} LSP Connect · All rights reserved</span>
+          <span>Verified local service providers · Customers &amp; Providers</span>
         </div>
       </footer>
     </div>`;
@@ -226,6 +226,7 @@ async function render() {
     if (!result) return;
     const html = typeof result === 'string' ? result : result.html;
     if (html) view.innerHTML = html;
+    enhancePasswordFields(view);
     if (typeof result.bind === 'function') result.bind(view, ctx);
     document.title = `${result.title ? `${result.title} · ` : ''}LSP Connect`;
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -278,10 +279,10 @@ function startRealtime() {
 if (!isSupabaseConfigured) {
   mountNode.innerHTML = `<main class="page narrow">
     <div class="card">
-      <h1>Supabase is not configured</h1>
-      <p class="muted">Add the project URL and anon key in Settings → Environment variables as
-      <code>SUPABASE_URL</code> and <code>SUPABASE_ANON_KEY</code>, then redeploy.</p>
+      <h1>Service temporarily unavailable</h1>
+      <p class="muted">LSP Connect could not reach its data service. Please try again shortly.</p>
     </div></main>`;
+  console.error('[LSP] SUPABASE_URL / SUPABASE_ANON_KEY are not configured.');
 } else {
   window.addEventListener('hashchange', () => render());
   render().then(() => startRealtime());

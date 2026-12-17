@@ -67,8 +67,8 @@ export async function render(ctx) {
           </a>
           <a class="role-card" href="#/login/admin">
             ${icon('admin_panel_settings')}
-            <b>Admin demo</b>
-            <span>Read-only overview of platform activity for demonstration.</span>
+            <b>Administration</b>
+            <span>Secure staff sign-in for platform oversight.</span>
           </a>
         </div>
       </section>
@@ -77,7 +77,7 @@ export async function render(ctx) {
         <div class="page-head">
           <div>
             <h2>How LSP Connect works</h2>
-            <p>Every step below is backed by the same Supabase record.</p>
+            <p>Every step below shares one booking record between you and your provider.</p>
           </div>
         </div>
         <div class="grid cols-3">

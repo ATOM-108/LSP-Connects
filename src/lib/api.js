@@ -564,7 +564,7 @@ export function watchBookings(onChange) {
   };
 }
 
-/* ---------------------------------------------------------------- admin demo */
+/* ------------------------------------------------------------ admin overview */
 
 export async function loadAdminSnapshot() {
   const [profiles, providers, bookings, categories] = await Promise.all([

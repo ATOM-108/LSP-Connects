@@ -18,7 +18,7 @@ const ROLE_COPY = {
   },
   admin: {
     title: 'Administrator access',
-    lead: 'Demo overview of platform activity. Administrator accounts are provisioned in Supabase only.',
+    lead: 'Sign in to oversee accounts, providers and bookings across the platform.',
     registerTitle: 'Administrator registration is disabled',
     icon: 'admin_panel_settings',
   },
@@ -65,7 +65,7 @@ export async function renderLogin(ctx) {
           <p class="tiny faint mt-2 mb-0">
             ${
               role === 'admin'
-                ? 'Admin demo accounts must already exist with the admin role in the profiles table.'
+                ? 'Administrator accounts are issued by the LSP Connect team. Public registration is not available for this portal.'
                 : `New here? <a href="#/register/${esc(role)}" style="color:var(--primary)">Create a ${esc(role)} account</a>.`
             }
           </p>
@@ -140,8 +140,7 @@ export async function renderRegister(ctx) {
         <div class="card auth-card" style="width:min(640px,100%)">
           <div class="eyebrow">${esc(role)} registration</div>
           <h1>${esc(ROLE_COPY[role].registerTitle)}</h1>
-          <p class="muted">Your account is created in Supabase Authentication and your details are saved to the
-          profiles table${isProvider ? ' and provider_profiles table' : ''}.</p>
+          <p class="muted">Create your secure LSP Connect account${isProvider ? ' and publish your business profile to start receiving bookings.' : ' and start booking trusted local professionals.'}</p>
           ${authTabs(role, 'register')}
           <div id="register-error"></div>
           <div id="register-info"></div>
@@ -274,9 +273,9 @@ export async function renderRegister(ctx) {
           if (result.needsConfirmation) {
             infoBox.innerHTML = alertBox(
               'warn',
-              'Account created. Supabase requires email confirmation: open the confirmation link sent to ' +
+              'Account created. Please open the confirmation link sent to ' +
                 values.email +
-                ', then sign in. (For the demo, an administrator can disable "Confirm email" in Supabase → Authentication → Providers → Email.)',
+                ', then sign in.',
             );
             toast('Check your inbox to confirm your email.', 'success', 6000);
             form.querySelector('[data-submit]').disabled = true;

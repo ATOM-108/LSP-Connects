@@ -78,7 +78,7 @@ export async function renderDashboard(ctx) {
         <div>
           <div class="eyebrow">Customer dashboard</div>
           <h1>Hello, ${esc(String(displayName).split(' ')[0])}</h1>
-          <p>Your bookings are loaded from the shared bookings table in Supabase.</p>
+          <p>Follow every job you have requested and see each update as it happens.</p>
         </div>
         <div class="btn-row">
           <a class="btn primary" href="#/customer/browse">${icon('add')} Book a service</a>
@@ -194,7 +194,7 @@ export async function renderBrowse(ctx) {
         <div>
           <div class="eyebrow">Step 2 · Choose a category</div>
           <h1>Browse service categories</h1>
-          <p>Categories and providers are read from your Supabase tables.</p>
+          <p>Choose a service category to see the providers available for that work.</p>
         </div>
         <a class="btn ghost" href="#/customer/providers">${icon('groups')} All providers</a>
       </div>
@@ -205,7 +205,7 @@ export async function renderBrowse(ctx) {
               icon: 'category',
               title: 'No service categories yet',
               message:
-                'Add rows to the service_categories table (the setup SQL in supabase/schema.sql seeds common categories), then refresh.',
+                'Service categories are not available right now. Please refresh shortly.',
               action: '<button class="btn primary" data-action="reload">Refresh</button>',
             })
       }`,
@@ -288,7 +288,7 @@ export async function renderProviders(ctx) {
               icon: 'person_search',
               title: 'No providers in this category yet',
               message:
-                'Ask a provider to register with this category, or add a provider profile in Supabase. Customers can only book real provider profiles.',
+                'No providers are listed in this category yet. Try another category or refresh shortly.',
               action: '<a class="btn ghost" href="#/customer/browse">Back to categories</a>',
             })
       }</div>`,
@@ -835,7 +835,7 @@ export async function renderProfile(ctx) {
           <div class="field">
             <label for="email">Email address</label>
             <input class="input" id="email" value="${esc(profile?.email || session?.user?.email || '')}" disabled />
-            <span class="hint">Your login email is managed by Supabase Authentication.</span>
+            <span class="hint">Your email address is used to sign in and cannot be changed here.</span>
           </div>
           <div class="form-row">
             <div class="field">
@@ -857,7 +857,7 @@ export async function renderProfile(ctx) {
             <dt>User ID</dt><dd class="mono">${esc(session?.user?.id || '—')}</dd>
             <dt>Last sign-in</dt><dd>${esc(session?.user?.last_sign_in_at ? formatDate(session.user.last_sign_in_at) : '—')}</dd>
           </dl>
-          <p class="tiny faint mt-2 mb-0">Signing out and back in reloads these values from Supabase, so your profile persists.</p>
+          <p class="tiny faint mt-2 mb-0">Saved profile details stay with your account on every device you sign in from.</p>
         </aside>
       </div>`,
     bind(root) {

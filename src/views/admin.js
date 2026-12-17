@@ -1,8 +1,8 @@
 import { loadAdminSnapshot } from '../lib/api.js';
 import { esc, icon, formatDate, statusBadge, emptyState } from '../ui.js';
 
-// Admin is intentionally a read-only demonstration module: it shows live counts
-// from the same tables the customer and provider modules use, nothing more.
+// Admin overview: live counts read from the same tables the customer and
+// provider modules use. Access is role-protected in main.js and by database RLS.
 export async function render(ctx) {
   let snapshot = { profiles: [], providers: [], bookings: [], categories: [] };
   let loadError = '';
@@ -24,9 +24,9 @@ export async function render(ctx) {
     html: `
       <div class="page-head">
         <div>
-          <div class="eyebrow">Admin demonstration</div>
+          <div class="eyebrow">Administration</div>
           <h1>Platform overview</h1>
-          <p>Read-only counts from the live Supabase tables used by customers and providers.</p>
+          <p>Live counts from customer and provider activity across the platform.</p>
         </div>
         <button class="btn ghost" data-action="reload">${icon('refresh')} Refresh</button>
       </div>
@@ -34,7 +34,7 @@ export async function render(ctx) {
       ${
         loadError
           ? `<div class="alert error">${icon('warning')}<div><b>Overview unavailable.</b> ${esc(loadError)}
-              <div class="tiny">Admin read access depends on the RLS policies in supabase/schema.sql.</div></div></div>`
+              <div class="tiny">Your administrator account could not load platform records. Please refresh or try again shortly.</div></div></div>`
           : ''
       }
 
@@ -65,7 +65,7 @@ export async function render(ctx) {
               : emptyState({
                   icon: 'table_rows',
                   title: 'No bookings yet',
-                  message: 'Bookings created by customers appear here for the demonstration.',
+                  message: 'Bookings created by customers appear here as soon as they are placed.',
                 })
           }
         </section>
@@ -82,10 +82,9 @@ export async function render(ctx) {
             }
           </div>
           <div class="card">
-            <h3>Scope</h3>
-            <p class="tiny muted mb-0">This module is a demonstration overview only. Administration of
-            users, providers and bookings is handled directly in the Supabase dashboard for the project
-            submission.</p>
+            <h3>About this overview</h3>
+            <p class="tiny muted mb-0">Figures are refreshed directly from live customer and provider
+            records. Use Refresh to load the latest activity.</p>
           </div>
         </aside>
       </div>`,
