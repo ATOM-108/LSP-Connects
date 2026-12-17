@@ -564,21 +564,79 @@ export function watchBookings(onChange) {
   };
 }
 
-/* ------------------------------------------------------------ admin overview */
+/* ------------------------------------------------------------ admin portal */
+
+// Every table is read through the signed-in administrator session, so RLS
+// remains the authority. Failures are collected instead of silently hidden so
+// the admin screens can tell the difference between "no rows" and "not allowed".
+async function fetchForAdmin(table, errors) {
+  try {
+    return await fetchAll(table);
+  } catch (error) {
+    console.warn(`[LSP] could not read ${table}:`, error.message);
+    errors.push(`${table}: ${error.message}`);
+    return [];
+  }
+}
 
 export async function loadAdminSnapshot() {
-  const [profiles, providers, bookings, categories] = await Promise.all([
-    safeFetchAll('profiles'),
-    safeFetchAll('provider_profiles'),
-    safeFetchAll('bookings'),
-    safeFetchAll('service_categories'),
+  const errors = [];
+  const [profiles, providers, bookings, categories, complaints, documents] = await Promise.all([
+    fetchForAdmin('profiles', errors),
+    fetchForAdmin('provider_profiles', errors),
+    fetchForAdmin('bookings', errors),
+    fetchForAdmin('service_categories', errors),
+    fetchForAdmin('complaints', errors),
+    fetchForAdmin('provider_documents', errors),
   ]);
   return {
-    profiles: profiles.map(normalizeProfile),
-    providers: providers.map(normalizeProvider),
+    profiles: profiles.map(normalizeProfile).filter(Boolean),
+    providers: providers.map(normalizeProvider).filter(Boolean),
     bookings: bookings.map(normalizeBooking).filter(Boolean),
-    categories: categories.map(normalizeCategory),
+    categories: categories.map(normalizeCategory).filter(Boolean),
+    complaints: complaints.map((row) => ({ ...row })),
+    documents: Array.isArray(documents) ? documents : [],
+    errors,
   };
+}
+
+// Provider verification lives on the existing provider_profiles row, keyed by
+// user_id (the live table has no id column). The database guard remains the
+// authority: if an update is refused or reverted, the caller reports failure.
+export async function updateProviderVerification(providerUserId, status) {
+  if (!providerUserId) {
+    throw new DataError('provider_profiles', {
+      message: 'This provider profile is not linked to a user account, so its status cannot be updated.',
+    });
+  }
+  const row =
+    (await updateRowBy('provider_profiles', 'user_id', providerUserId, { verification_status: status })) ||
+    (await updateRowBy('provider_profiles', 'id', providerUserId, { verification_status: status }).catch(() => null));
+  if (!row) {
+    throw new DataError('provider_profiles', {
+      message: 'Provider profile not found or your administrator account is not permitted to update it.',
+    });
+  }
+  const saved = String(pick(row, 'verification_status', 'verification', 'status') || '').toLowerCase();
+  if (saved !== String(status).toLowerCase()) {
+    throw new DataError('provider_profiles', {
+      message: 'The database did not accept the status change. Provider verification is protected by database rules.',
+    });
+  }
+  return row;
+}
+
+export async function updateComplaintStatus(complaintId, status) {
+  if (!complaintId) {
+    throw new DataError('complaints', { message: 'Complaint not found.' });
+  }
+  const row = await updateRow('complaints', complaintId, { status });
+  if (!row) {
+    throw new DataError('complaints', {
+      message: 'Complaint not found or your administrator account is not permitted to update it.',
+    });
+  }
+  return row;
 }
 
 export { pick };
