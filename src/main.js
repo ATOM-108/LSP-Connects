@@ -38,6 +38,11 @@ const routes = [
   { pattern: /^\/provider\/profile$/, view: providerView.renderProfile, role: 'provider' },
   { pattern: /^\/provider\/availability$/, view: providerView.renderAvailability, role: 'provider' },
   { pattern: /^\/admin\/?$/, view: adminView.render, role: 'admin' },
+  { pattern: /^\/admin\/customers$/, view: adminView.renderCustomers, role: 'admin' },
+  { pattern: /^\/admin\/providers$/, view: adminView.renderProviders, role: 'admin' },
+  { pattern: /^\/admin\/verification$/, view: adminView.renderVerification, role: 'admin' },
+  { pattern: /^\/admin\/bookings$/, view: adminView.renderBookings, role: 'admin' },
+  { pattern: /^\/admin\/complaints$/, view: adminView.renderComplaints, role: 'admin' },
 ];
 
 function currentRoute() {
@@ -117,7 +122,14 @@ function navFor(role) {
     ];
   }
   if (role === 'admin') {
-    return [['/admin', 'Overview', 'monitoring']];
+    return [
+      ['/admin', 'Overview', 'monitoring'],
+      ['/admin/customers', 'Customer management', 'group'],
+      ['/admin/providers', 'Provider management', 'storefront'],
+      ['/admin/verification', 'Provider verification', 'verified_user'],
+      ['/admin/bookings', 'Booking management', 'receipt_long'],
+      ['/admin/complaints', 'Complaint management', 'flag'],
+    ];
   }
   return [
     ['/', 'Home', 'home'],
@@ -133,7 +145,7 @@ function shellHtml(path, role) {
   const links = navFor(role)
     .map(
       ([href, label, iconName]) =>
-        `<a href="#${href}" class="${path === href || (href !== '/' && path.startsWith(href)) ? 'active' : ''}">${esc(
+        `<a href="#${href}" class="${path === href || (role !== 'admin' && href !== '/' && path.startsWith(href)) ? 'active' : ''}">${esc(
           label,
         )}</a>`,
     )
