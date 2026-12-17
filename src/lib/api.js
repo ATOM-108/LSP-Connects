@@ -600,25 +600,79 @@ export async function loadAdminSnapshot() {
   };
 }
 
+// Confirm the signed-in user's role from public.profiles rather than trusting
+// session metadata or only hiding the Admin UI. RLS remains the database guard.
+async function requireAdminProfileRole() {
+  const { data: authData, error: authError } = await client().auth.getUser();
+  if (authError) throw new DataError('profiles', authError);
+  const userId = authData?.user?.id;
+  if (!userId) {
+    throw new DataError('profiles', {
+      message: 'Sign in with an administrator account to approve or reject providers.',
+      code: '42501',
+    });
+  }
+  const { data, error } = await client()
+    .from('profiles')
+    .select('id, role')
+    .eq('id', userId)
+    .maybeSingle();
+  if (error) throw new DataError('profiles', error);
+  if (String(data?.role || '').toLowerCase() !== 'admin') {
+    throw new DataError('profiles', {
+      message: 'Only an administrator account can approve or reject providers.',
+      code: '42501',
+    });
+  }
+}
+
 // Provider verification lives on the existing provider_profiles row, keyed by
-// user_id (the live table has no id column). The database guard remains the
-// authority: if an update is refused or reverted, the caller reports failure.
-export async function updateProviderVerification(providerUserId, status) {
+// user_id (the live table has no id column). Admin authorization is checked in
+// profiles.role and enforced again by the database policy/verification guard.
+export async function updateProviderVerification(providerUserId, requestedStatus) {
   if (!providerUserId) {
     throw new DataError('provider_profiles', {
       message: 'This provider profile is not linked to a user account, so its status cannot be updated.',
     });
   }
-  const row =
-    (await updateRowBy('provider_profiles', 'user_id', providerUserId, { verification_status: status })) ||
-    (await updateRowBy('provider_profiles', 'id', providerUserId, { verification_status: status }).catch(() => null));
-  if (!row) {
+  const status = String(requestedStatus || '').toLowerCase();
+  if (!['approved', 'rejected'].includes(status)) {
+    throw new DataError('provider_profiles', { message: 'Invalid provider verification status.' });
+  }
+
+  await requireAdminProfileRole();
+
+  const { data: existing, error: lookupError } = await client()
+    .from('provider_profiles')
+    .select('user_id, verification_status')
+    .eq('user_id', providerUserId)
+    .maybeSingle();
+  if (lookupError) throw new DataError('provider_profiles', lookupError);
+  if (!existing) {
     throw new DataError('provider_profiles', {
-      message: 'Provider profile not found or your administrator account is not permitted to update it.',
+      message: 'Provider profile not found for this user account.',
+      code: 'PGRST116',
     });
   }
+
+  const { data, error } = await client()
+    .from('provider_profiles')
+    .update({ verification_status: status })
+    .eq('user_id', providerUserId)
+    .select('user_id, verification_status');
+  if (error) throw new DataError('provider_profiles', error);
+
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) {
+    throw new DataError('provider_profiles', {
+      message:
+        'The provider profile was found, but the database refused the update. The administrator UPDATE policy on public.provider_profiles must allow verification_status changes.',
+      code: '42501',
+    });
+  }
+
   const saved = String(pick(row, 'verification_status', 'verification', 'status') || '').toLowerCase();
-  if (saved !== String(status).toLowerCase()) {
+  if (saved !== status) {
     throw new DataError('provider_profiles', {
       message: 'The database did not accept the status change. Provider verification is protected by database rules.',
     });
