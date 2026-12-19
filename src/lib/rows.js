@@ -129,7 +129,8 @@ export function normalizeService(row) {
     categoryId: pick(row, 'service_category_id', 'category_id') ?? null,
     title: pick(row, 'title', 'service_name', 'name') || 'Service',
     description: pick(row, 'description', 'details') || '',
-    price: pick(row, 'price', 'rate', 'amount', 'base_price') ?? null,
+    price: pick(row, 'price', 'standard_price', 'rate', 'amount', 'base_price') ?? null,
+    priceUnit: pick(row, 'price_unit', 'unit') || '',
     isActive: parseBool(pick(row, 'is_active', 'active'), true),
     raw: row,
   };
@@ -163,6 +164,13 @@ export function normalizeSkill(row) {
 export function normalizeBooking(row) {
   if (!row) return null;
   const rawStatus = pick(row, 'status', 'booking_status', 'state') || 'pending';
+  const storedDescription = String(pick(row, 'description', 'problem_description', 'notes', 'issue_description', 'details') || '');
+  // The live bookings table has no scheduled_date/time columns. Keep the chosen
+  // slot in issue_description and recover it here for both customer/provider UI.
+  const requested = /(?:^|\n\n)Requested:\s*(\d{4}-\d{2}-\d{2})(?:\s+at\s+(\d{2}:\d{2}))?\s*$/i.exec(storedDescription);
+  const date = pick(row, 'scheduled_date', 'booking_date', 'service_date', 'date', 'preferred_date') || requested?.[1] || '';
+  const time = pick(row, 'scheduled_time', 'booking_time', 'service_time', 'time', 'preferred_time') || requested?.[2] || '';
+  const description = requested ? storedDescription.slice(0, requested.index).trim() : storedDescription;
   return {
     id: row.id,
     customerId: pick(row, 'customer_id', 'customer_profile_id') ?? null,
@@ -170,15 +178,17 @@ export function normalizeBooking(row) {
     providerUserId: pick(row, 'provider_user_id') ?? null,
     serviceId: pick(row, 'service_id') ?? null,
     categoryId: pick(row, 'service_category_id', 'category_id') ?? null,
-    date: pick(row, 'scheduled_date', 'booking_date', 'service_date', 'date', 'preferred_date') || '',
-    time: pick(row, 'scheduled_time', 'booking_time', 'service_time', 'time', 'preferred_time') || '',
+    date,
+    time,
     address: pick(row, 'service_address', 'address', 'address_line', 'location', 'address_text') || '',
-    description: pick(row, 'description', 'problem_description', 'notes', 'issue_description', 'details') || '',
-    amount: pick(row, 'amount', 'total_amount', 'price', 'estimated_amount', 'quoted_amount') ?? null,
+    city: pick(row, 'city', 'town') || '',
+    description,
+    amount: pick(row, 'amount', 'total_amount', 'price', 'estimated_amount', 'quoted_amount', 'final_amount', 'base_amount') ?? null,
     bookingType: pick(row, 'booking_type', 'bookingType', 'booking_mode') || '',
     status: normalizeStatus(rawStatus),
     rawStatus,
     rejectionReason: pick(row, 'rejection_reason', 'reject_reason', 'cancellation_reason', 'status_reason') || '',
+    completionConfirmedAt: pick(row, 'customer_completion_confirmed_at', 'completion_confirmed_at') || '',
     createdAt: pick(row, 'created_at', 'inserted_at', 'created') || '',
     raw: row,
   };

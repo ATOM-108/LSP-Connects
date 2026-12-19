@@ -1,74 +1,78 @@
 # LSP Connect
 
-A functional service-booking platform built on **Vite + Supabase**. Customers find
-providers and create bookings; the assigned provider receives the same booking row
-and moves it through acceptance and completion; the customer sees every status
-change. Admin is a small read-only demonstration module.
+A Supabase-backed local-services marketplace built with **Vite + Supabase**.
+Customer, provider and admin portals share booking records. The core booking,
+provider status and customer completion-confirmation flow is implemented; see
+[`FUNCTIONAL_COVERAGE.md`](./FUNCTIONAL_COVERAGE.md) for the complete 35-screen
+gap review and features that still need implementation.
 
 ## Quick start
 
 ```bash
 npm install
-npm run dev      # http://localhost:3000
-npm run build    # static build into dist/
-npm start        # serves dist/ and writes config.js from the environment
+cp .env.example .env.local   # fill in the public Supabase key (see below)
+npm run dev                  # http://localhost:3000
+npm run build                # static build into dist/
+node server.mjs              # serves dist/ and writes runtime config.js
+npm test                     # unit tests
+npm run test:e2e             # Playwright + npm-distributed Chromium
 ```
 
 ## Environment
 
-| Variable             | Where            | Purpose                                   |
-| -------------------- | ---------------- | ----------------------------------------- |
-| `SUPABASE_URL`        | Settings env     | Supabase project URL                      |
-| `SUPABASE_ANON_KEY`   | Settings env     | Public anon key (never a service-role key) |
+| Variable | Local Vite | Runtime server | Purpose |
+| --- | --- | --- | --- |
+| `VITE_SUPABASE_URL` / `SUPABASE_URL` | `.env.local` | hosting environment or `.env` | Project URL |
+| `VITE_SUPABASE_ANON_KEY` / `SUPABASE_ANON_KEY` | `.env.local` | hosting environment or `.env` | Public anon/publishable key only; never a service-role key |
 
 `server.mjs` writes `window.__LSP_CONFIG__` into `dist/config.js` at container
 start, so credentials come from the hosting environment and are never baked into
 the image or the repository. Local `npm run dev` reads the same variables through
 `vite.config.js`.
 
-## Supabase setup (one time, non-destructive)
+## Supabase connection and existing project
 
-1. Open **SQL Editor** in your Supabase project and run `supabase/schema.sql`.
-   It only creates what is missing (`if not exists`), adds missing columns, and
-   replaces only the policies named `lsp_*`. It never drops tables or rows.
-   Two additive writes happen: `provider_profiles.user_id` is filled from `id`
-   where empty, and the standard service categories are inserted when missing.
-2. Open **Authentication → Providers → Email** and turn **Confirm email** off
-   (or confirm each demo account from its inbox). Without this, registration
-   returns no session and nobody can log in.
-3. (Optional) Create an admin account, then set its role:
-   `update public.profiles set role = 'admin' where email = '<your admin email>';`
-   Public registration in the app can only create `customer` or `provider`.
+The existing target is project `ndaigwhiheobhzcabpzt` at
+`https://ndaigwhiheobhzcabpzt.supabase.co`. Copy `.env.example` to `.env.local`,
+then fill `VITE_SUPABASE_ANON_KEY` from **Project Settings → API Keys** using the
+public publishable (`sb_publishable_...`) or legacy anon key. Never put a secret or
+service-role key in the browser.
 
-## Demo accounts
+Do **not** run `supabase/schema.sql` or the older setup scripts against this target
+without a separate schema review: their legacy table shapes/policies differ from the
+verified live schema. The 2026-12-19 migration under `supabase/migrations/` is
+prepared but intentionally not applied. See [`REAL_ACCOUNT_TESTING.md`](./REAL_ACCOUNT_TESTING.md)
+for setup and blockers. Existing Auth requires email confirmation, and Auth URL
+configuration currently has an empty redirect allow-list; neither setting has been
+changed.
 
-`scripts/live-check.mjs` creates two legitimate Supabase Auth accounts and runs the
-whole customer → provider booking round trip against the real database:
+Use an already-authorized administrator account. Do not promote accounts by
+running SQL without approval. Public app registration only creates customer and
+provider accounts.
 
-```bash
-node scripts/live-check.mjs
-```
+## Live verification script (writes data)
 
-| Role     | Email                                | Password          |
-| -------- | ------------------------------------ | ----------------- |
-| Customer | `lspconnect.demo.customer@gmail.com`  | `LspConnect#2026` |
-| Provider | `lspconnect.demo.provider@gmail.com`  | `LspConnect#2026` |
-
-Override with `DEMO_CUSTOMER_EMAIL`, `DEMO_PROVIDER_EMAIL` and `DEMO_PASSWORD`.
+`scripts/live-check.mjs` can create/adopt test Auth accounts and write profile,
+provider skill, address and booking rows while exercising the complete booking,
+completion and customer-confirmation flow. It **has not been run** and must only be
+run after explicit approval to write those records in the selected Supabase project.
+Use controlled test-account credentials via `DEMO_CUSTOMER_EMAIL`,
+`DEMO_PROVIDER_EMAIL`, and `DEMO_PASSWORD`. See
+[`REAL_ACCOUNT_TESTING.md`](./REAL_ACCOUNT_TESTING.md) for a safer manual sequence.
 
 ## Workflows
 
-**Customer:** register → profile → browse categories → provider list and profile →
-choose a date, time, address and description → confirm → the booking row is
-inserted → confirmation page → history and live status tracking → saved addresses.
+**Customer:** register → profile → browse live categories/providers → choose a
+category, date, time, address, city and description → create booking → track status,
+manage saved addresses, and confirm provider completion.
 
-**Provider:** register → provider profile (business name, category, rate,
-availability) → services and skills → dashboard lists the assigned bookings →
-open a booking → accept, reject (with reason) or update the job status → history.
+**Provider:** register → profile/category/skills → view assigned bookings → accept,
+reject (with reason), start and complete jobs. Provider services are read from the
+shared catalogue; user-managed pricing is not supported by the live schema.
 
-Both modules read the **same** `bookings` row. Status updates are written to the
-existing record, and the customer view also subscribes to Supabase Realtime with a
-manual **Refresh** button as a fallback.
+Customer/provider/admin views read the same `bookings` rows. The app subscribes to
+Supabase Realtime and polls every eight seconds as a fallback. Realtime push for
+bookings remains disabled until the prepared migration is approved and applied.
 
 ## Layout
 
@@ -88,24 +92,10 @@ public/screens/     original 35-screen design reference (kept for the report)
 `picomatch@4.0.7` (transitive through Vite, build-time only) has an open ReDoS
 advisory with no fixed release yet. It is not shipped to the browser bundle.
 
-## Demo accounts without waiting for email
+## SQL demo account script (not executed)
 
-If **Confirm email** is enabled in Supabase (Authentication → Providers → Email), a
-normal sign-up returns no session, so nobody can log in to demonstrate the app.
-
-Run `supabase/demo-accounts.sql` once in the Supabase **SQL Editor**. It creates two
-accounts that are already confirmed, so they log in immediately — no email is sent
-and no project setting has to change:
-
-| Role | Email | Password |
-| --- | --- | --- |
-| Customer | `demo.customer@lspconnect.app` | `Demo@2026` |
-| Provider | `demo.provider@lspconnect.app` | `Demo@2026` |
-
-The script is additive and idempotent: no `DROP`/`DELETE`/`TRUNCATE`, and re-running
-it is safe. The provider also gets a `provider_profiles` row and a `provider_skills`
-row so it appears in category browsing and can receive bookings.
-
-To demo the full flow: sign in as the customer, browse the category, open the demo
-provider and book it; then sign in as the provider in a second browser (or private
-window), accept the booking, and refresh the customer view to see the new status.
+`supabase/demo-accounts.sql` can create or adopt two confirmed demo accounts and
+write provider/profile/category-link rows. It is an optional data-writing script,
+not required for build or tests. **Do not run it against the existing project unless
+you approve creating/adopting those accounts and rows.** Email confirmation remains
+enabled; the app will display the confirmation-required flow for ordinary signups.

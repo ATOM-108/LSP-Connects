@@ -155,7 +155,7 @@ begin
   insert into public.provider_profiles
     (user_id, business_name, city, is_available, verification_status, experience_years)
   values
-    (v_provider, 'Demo Plumbing Co', 'Nairobi', true, 'verified', 5)
+    (v_provider, 'Demo Plumbing Co', 'Nairobi', true, 'approved', 5)
   on conflict (user_id) do update set
     business_name = excluded.business_name,
     city          = excluded.city,

@@ -294,12 +294,16 @@ export async function createProviderProfile({
   bio,
 }) {
   // provider_profiles is keyed by user_id in this database; unknown columns are
-  // dropped automatically by insertRow so the profile still saves.
+  // dropped automatically by insertRow so the profile still saves. Both
+  // years_experience (schema.sql) and experience_years (live table) are sent so
+  // the value persists on either schema.
+  const years = yearsExperience === '' || yearsExperience === null || yearsExperience === undefined ? 0 : Number(yearsExperience);
   const payload = {
     user_id: userId,
     business_name: businessName || '',
     service_category_id: categoryId || null,
-    years_experience: yearsExperience === '' || yearsExperience === null ? null : Number(yearsExperience),
+    years_experience: years,
+    experience_years: years,
     city: city || '',
     hourly_rate: hourlyRate === '' || hourlyRate === null ? null : Number(hourlyRate),
     bio: bio || '',
@@ -310,9 +314,13 @@ export async function createProviderProfile({
   try {
     return normalizeProvider(await insertRow('provider_profiles', payload));
   } catch (error) {
-    if (isDuplicate(error)) {
+    // The auth trigger (handle_new_user) already creates a provider_profiles row
+    // for every provider sign-up, and the live table grants no INSERT to the app,
+    // so the insert above is denied. Update the trigger-created row instead.
+    if (isDuplicate(error) || isPermission(error)) {
       try {
-        return normalizeProvider(await updateRowBy('provider_profiles', 'user_id', userId, payload));
+        const updated = await updateRowBy('provider_profiles', 'user_id', userId, payload);
+        if (updated) return normalizeProvider(updated);
       } catch (updateError) {
         console.warn('[LSP] provider profile update failed:', updateError.message);
       }
@@ -346,10 +354,11 @@ export async function listProviderServices(providerId) {
     listProviderSkills(providerId),
   ]);
   const offered = new Set(skills.map((skill) => String(skill.categoryId || '')).filter(Boolean));
+  if (!offered.size) return [];
   return serviceRows
     .map(normalizeService)
     .filter((service) => service && service.isActive !== false)
-    .filter((service) => !offered.size || offered.has(String(service.categoryId || '')));
+    .filter((service) => offered.has(String(service.categoryId || '')));
 }
 
 export async function addProviderService(providerId, { title, description }) {
@@ -485,10 +494,16 @@ export function buildBookingPayload(input, { hasSchedule = false, clientToken = 
     client_token: clientToken,
     customer_id: input.customerId,
     service_id: input.serviceId || null,
+    // category_id and city are NOT NULL in the live bookings table, so the
+    // booking form always collects both; insertRow() drops them on databases
+    // that do not have the columns yet.
     category_id: input.categoryId || null,
+    city: input.city || '',
     service_address: input.address,
     issue_description: descriptionText,
     status: 'pending',
+    requested_at: new Date().toISOString(),
+    base_amount: input.amount ?? null,
     // Required by the bookings table (TEXT NOT NULL, no default). insertRow()
     // drops it automatically on databases that do not have the column yet.
     booking_type: normalizeBookingType(input.bookingType),
@@ -526,14 +541,32 @@ export async function createBooking(input) {
 }
 
 export async function updateBookingStatus(bookingId, status, extra = {}) {
-  const row = await updateRow('bookings', bookingId, {
-    status,
-    updated_at: new Date().toISOString(),
-    ...extra,
-  });
+  const now = new Date().toISOString();
+  const patch = { status, updated_at: now, ...extra };
+  // The live bookings table records when each step happened. Unknown columns
+  // are dropped automatically by updateRow on databases that do not have them.
+  if (status === 'accepted') patch.accepted_at = now;
+  if (status === 'completed') patch.completed_at = now;
+  const row = await updateRow('bookings', bookingId, patch);
   if (!row) {
     throw new Error(
       'The booking could not be updated. Your account may not have permission to change this booking.',
+    );
+  }
+  return normalizeBooking(row);
+}
+
+// The customer confirms that a completed job is done. The live table stores the
+// moment in customer_completion_confirmed_at; databases without the column
+// simply ignore it (updateRow drops unknown columns).
+export async function confirmBookingCompletion(bookingId) {
+  const row = await updateRow('bookings', bookingId, {
+    customer_completion_confirmed_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  });
+  if (!row) {
+    throw new Error(
+      'The booking could not be updated. Your account may not have permission to confirm this booking.',
     );
   }
   return normalizeBooking(row);
@@ -555,7 +588,20 @@ export function watchBookings(onChange) {
     console.warn('[LSP] realtime unavailable:', error.message);
     return () => {};
   }
+  // Realtime only works when the table is included in the Supabase publication.
+  // Keep a lightweight refresh fallback so separate sessions still see updates
+  // on projects where that database setting has not been enabled.
+  const pollTimer = typeof window !== 'undefined' ? window.setInterval(() => {
+    if (typeof document === 'undefined' || document.visibilityState === 'visible') onChange({ eventType: 'POLL' });
+  }, 8000) : null;
+  const onVisible = () => {
+    if (document.visibilityState === 'visible') onChange({ eventType: 'POLL' });
+  };
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible);
+
   return () => {
+    if (pollTimer !== null) window.clearInterval(pollTimer);
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible);
     try {
       supabase.removeChannel(channel);
     } catch {
@@ -594,7 +640,11 @@ export async function loadAdminSnapshot() {
     providers: providers.map(normalizeProvider).filter(Boolean),
     bookings: bookings.map(normalizeBooking).filter(Boolean),
     categories: categories.map(normalizeCategory).filter(Boolean),
-    complaints: complaints.map((row) => ({ ...row })),
+    complaints: complaints.map((row) => ({
+      ...row,
+      details: pick(row, 'details', 'description') || '',
+      raised_by: pick(row, 'raised_by', 'customer_id') || '',
+    })),
     documents: Array.isArray(documents) ? documents : [],
     errors,
   };
@@ -684,7 +734,10 @@ export async function updateComplaintStatus(complaintId, status) {
   if (!complaintId) {
     throw new DataError('complaints', { message: 'Complaint not found.' });
   }
-  const row = await updateRow('complaints', complaintId, { status });
+  const row = await updateRow('complaints', complaintId, {
+    status,
+    resolved_at: ['resolved', 'closed', 'dismissed'].includes(String(status).toLowerCase()) ? new Date().toISOString() : null,
+  });
   if (!row) {
     throw new DataError('complaints', {
       message: 'Complaint not found or your administrator account is not permitted to update it.',

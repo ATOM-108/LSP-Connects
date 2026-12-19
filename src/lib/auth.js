@@ -1,5 +1,5 @@
 import { supabase, isSupabaseConfigured } from './supabaseClient.js';
-import { ensureProfile, getProfile, createProviderProfile } from './api.js';
+import { ensureProfile, getProfile, createProviderProfile, addProviderSkill, listCategories } from './api.js';
 
 export async function getSession() {
   if (!supabase) return null;
@@ -46,7 +46,10 @@ export async function signUp({ email, password, fullName, phone, city, role }) {
 export async function registerProviderAccount(account, providerDetails) {
   const result = await signUp({ ...account, role: 'provider' });
   if (result.session?.user) {
-    await createProviderProfile({ userId: result.session.user.id, ...providerDetails });
+    const providerId = result.session.user.id;
+    await createProviderProfile({ userId: providerId, ...providerDetails });
+    const category = (await listCategories()).find((item) => String(item.id) === String(providerDetails.categoryId));
+    if (category) await addProviderSkill(providerId, category.name);
   }
   return result;
 }

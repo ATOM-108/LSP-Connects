@@ -11,6 +11,7 @@ import {
   getBooking,
   createBooking,
   updateBookingStatus,
+  confirmBookingCompletion,
 } from '../lib/api.js';
 import { addressLine, normalizeBookingType } from '../lib/rows.js';
 import { friendlyError } from '../lib/auth.js';
@@ -413,9 +414,15 @@ export async function renderBookingForm(ctx) {
     };
   }
 
-  const services = await listProviderServices(provider.id).catch(() => []);
+  const [services, skills] = await Promise.all([
+    listProviderServices(provider.id).catch(() => []),
+    listProviderSkills(provider.id).catch(() => []),
+  ]);
   const defaultAddress = addresses.find((address) => address.isDefault) || addresses[0];
-  const today = new Date().toISOString().slice(0, 10);
+  const categoryChoices = skills.filter((skill) => skill.categoryId);
+  const selectedCategory = provider.categoryId || categoryChoices[0]?.categoryId || '';
+  const localToday = new Date();
+  const today = `${localToday.getFullYear()}-${String(localToday.getMonth() + 1).padStart(2, '0')}-${String(localToday.getDate()).padStart(2, '0')}`;
   // ?type=quick (or any quick/urgent wording) opens the form on Quick Service.
   const initialType = normalizeBookingType(ctx.query.get('type') || '');
 
@@ -437,12 +444,24 @@ export async function renderBookingForm(ctx) {
           <div class="form-row">
             <div class="field">
               <label for="date">Service date</label>
-              <input class="input" id="date" name="date" type="date" min="${today}" required />
+              <input class="input" id="date" name="date" type="date" min="${today}" ${initialType === 'Quick Service' ? `max="${today}"` : ''} required />
             </div>
             <div class="field">
               <label for="time">Preferred time</label>
               <input class="input" id="time" name="time" type="time" required />
             </div>
+          </div>
+
+          <div class="field">
+            <label for="categoryId">Service category</label>
+            <select class="input" id="categoryId" name="categoryId" required ${categoryChoices.length || provider.categoryId ? '' : 'disabled'}>
+              ${categoryChoices.length
+                ? categoryChoices.map((skill) => `<option value="${esc(skill.categoryId)}" ${String(skill.categoryId) === String(selectedCategory) ? 'selected' : ''}>${esc(skill.name)}</option>`).join('')
+                : provider.categoryId
+                  ? `<option value="${esc(provider.categoryId)}" selected>${esc(provider.categoryName || 'Provider service')}</option>`
+                  : '<option value="">Provider has no service category</option>'}
+            </select>
+            ${!categoryChoices.length && !provider.categoryId ? '<span class="hint">This provider cannot receive bookings until they add a service category.</span>' : ''}
           </div>
 
           <div class="field">
@@ -495,6 +514,12 @@ export async function renderBookingForm(ctx) {
           </div>
 
           <div class="field">
+            <label for="booking-city">Service city</label>
+            <input class="input" id="booking-city" name="city" value="${esc(defaultAddress?.city || ctx.identity.profile?.city || provider.city || '')}" required placeholder="e.g. Hyderabad" />
+            <span class="hint">Required for provider matching and scheduling.</span>
+          </div>
+
+          <div class="field">
             <label for="description">Describe the problem</label>
             <textarea class="input" id="description" name="description" required
               placeholder="e.g. Kitchen sink is leaking under the cabinet and the tap drips constantly."></textarea>
@@ -530,7 +555,16 @@ export async function renderBookingForm(ctx) {
       const addressSelect = form.addressSelect;
       const customField = root.querySelector('#custom-address-field');
       const customAddress = form.customAddress;
+      const dateInput = form.date;
+      const syncBookingType = () => {
+        const quick = normalizeBookingType(form.bookingType.value) === 'Quick Service';
+        dateInput.max = quick ? today : '';
+        if (quick) dateInput.value = today;
+      };
       let submitting = false;
+
+      form.bookingType.addEventListener('change', syncBookingType);
+      if (initialType === 'Quick Service') syncBookingType();
 
       addressSelect?.addEventListener('change', () => {
         const isCustom = addressSelect.value === '__new';
@@ -559,6 +593,17 @@ export async function renderBookingForm(ctx) {
           errorBox.innerHTML = alertBox('error', 'Enter the service address.');
           return;
         }
+        const city = form.city.value.trim();
+        const categoryId = form.categoryId?.value || '';
+        if (!city) {
+          errorBox.innerHTML = alertBox('error', 'Enter the city where the service is needed.');
+          form.city.focus();
+          return;
+        }
+        if (!categoryId) {
+          errorBox.innerHTML = alertBox('error', 'This provider has no service category yet and cannot receive a booking.');
+          return;
+        }
         if (description.length < 10) {
           errorBox.innerHTML = alertBox('error', 'Describe the problem in at least 10 characters.');
           return;
@@ -577,10 +622,11 @@ export async function renderBookingForm(ctx) {
             providerUserId: provider.userId,
             providerProfileId: provider.id,
             serviceId: selectedService?.id || null,
-            categoryId: provider.categoryId || null,
+            categoryId,
             date,
             time,
             address,
+            city,
             description,
             bookingType,
             amount: selectedService?.price ?? null,
@@ -721,6 +767,7 @@ export async function renderBookingDetail(ctx) {
 
   const provider = directory.providers.find((item) => String(item.id) === String(booking.providerId));
   const canCancel = ['pending', 'accepted'].includes(booking.status);
+  const canConfirmCompletion = booking.status === 'completed' && !booking.completionConfirmedAt;
 
   return {
     title: 'Booking details',
@@ -753,6 +800,15 @@ export async function renderBookingDetail(ctx) {
             <h3>Progress</h3>
             ${timelineHtml(booking)}
           </div>
+          ${canConfirmCompletion
+            ? `<div class="card">
+                <h3>Confirm the job is done</h3>
+                <p class="tiny muted">The provider marked this booking completed. Confirm only after the work is finished.</p>
+                <button class="btn primary" data-action="confirm-completion">${icon('task_alt')} Confirm completion</button>
+              </div>`
+            : booking.completionConfirmedAt
+              ? alertBox('success', `Completion confirmed on ${formatDate(booking.completionConfirmedAt)}.`)
+              : ''}
           ${
             canCancel
               ? `<div class="card">
@@ -785,6 +841,25 @@ export async function renderBookingDetail(ctx) {
       </div>`,
     bind(root) {
       root.querySelector('[data-action="reload"]')?.addEventListener('click', () => ctx.refresh());
+      root.querySelector('[data-action="confirm-completion"]')?.addEventListener('click', async (event) => {
+        const confirmed = await confirmDialog({
+          title: 'Confirm job completion?',
+          message: 'This confirms that the provider finished the requested work.',
+          confirmText: 'Confirm completion',
+          cancelText: 'Not yet',
+        });
+        if (!confirmed) return;
+        const button = event.currentTarget;
+        setBusy(button, true, 'Saving confirmation…');
+        try {
+          await confirmBookingCompletion(booking.id);
+          toast('Completion confirmed.');
+          ctx.refresh();
+        } catch (error) {
+          toast(friendlyError(error), 'error');
+          setBusy(button, false);
+        }
+      });
       root.querySelector('[data-action="cancel"]')?.addEventListener('click', async (event) => {
         const confirmed = await confirmDialog({
           title: 'Cancel this booking?',

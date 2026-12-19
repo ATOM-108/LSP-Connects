@@ -280,7 +280,9 @@ function startRealtime() {
   realtimeStop = watchBookings(() => {
     const { path } = currentRoute();
     const relevant =
-      path.startsWith('/provider') || path.startsWith('/customer/bookings') || path.startsWith('/customer/');
+      path === '/customer' || path.startsWith('/customer/bookings') ||
+      path === '/provider' || path.startsWith('/provider/bookings') ||
+      path === '/admin' || path === '/admin/bookings';
     if (relevant) {
       clearTimeout(startRealtime.timer);
       startRealtime.timer = setTimeout(() => render(), 600);
@@ -291,8 +293,8 @@ function startRealtime() {
 if (!isSupabaseConfigured) {
   mountNode.innerHTML = `<main class="page narrow">
     <div class="card">
-      <h1>Service temporarily unavailable</h1>
-      <p class="muted">LSP Connect could not reach its data service. Please try again shortly.</p>
+      <h1>Supabase configuration is missing</h1>
+      <p class="muted">Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> for the build, or <code>SUPABASE_URL</code> and <code>SUPABASE_ANON_KEY</code> for the runtime server, then reload. Use only the public anon/publishable key in the browser — never a service-role key.</p>
     </div></main>`;
   console.error('[LSP] SUPABASE_URL / SUPABASE_ANON_KEY are not configured.');
 } else {

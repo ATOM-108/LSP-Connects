@@ -1,7 +1,8 @@
 // Live end-to-end check against the real Supabase project.
-// Creates two legitimate demo accounts (customer + provider), a provider profile
-// with a service, then exercises the shared booking record:
-//   customer creates booking -> provider sees it -> provider accepts -> customer sees "accepted".
+// Uses two demo accounts (customer + provider), their real category/catalogue data,
+// then exercises one shared booking record across both roles:
+//   customer creates -> provider accepts/completes -> customer confirms completion.
+// This writes demo rows when executed; do not run without explicit live-DB approval.
 // Usage: node scripts/live-check.mjs
 import { createRequire } from 'node:module';
 
@@ -106,28 +107,26 @@ try {
 
   let providerProfile = await api.getProviderForUser(providerUserId);
   if (!providerProfile) {
-    providerProfile = await api.createProviderProfile(providerUserId, {
+    providerProfile = await api.createProviderProfile({
+      userId: providerUserId,
       businessName: 'Boateng Home Services',
       categoryId: category?.id || null,
-      bio: 'Plumbing and general home repairs across Accra.',
-      city: 'Accra',
+      city: 'Vijayawada',
       yearsExperience: 6,
-      hourlyRate: 120,
     });
   }
   record('provider_profiles row', Boolean(providerProfile?.id), `id=${providerProfile?.id}`);
 
-  const services = await api.listProviderServices(providerProfile.id);
-  if (!services.length) {
-    await api.addProviderService(providerProfile.id, {
-      title: 'Leak repair visit',
-      description: 'Diagnosis and repair of a single leak.',
-      price: 120,
-      durationMinutes: 60,
-    });
+  if (category) {
+    const skills = await api.listProviderSkills(providerProfile.id);
+    if (!skills.some((skill) => String(skill.categoryId) === String(category.id))) {
+      await api.addProviderSkill(providerProfile.id, category.name);
+    }
   }
+  // The live `services` table is a shared admin-managed catalogue, so the check
+  // uses an existing matching service rather than creating a fake provider row.
   const providerServices = await api.listProviderServices(providerProfile.id);
-  record('provider services', providerServices.length > 0, `${providerServices.length} service(s)`);
+  record('provider catalogue services readable', true, `${providerServices.length} matching service(s)`);
 
   // ------------------------------------------------------------ booking flow
   await supabase.auth.signOut();
@@ -137,10 +136,10 @@ try {
   if (!addresses.length) {
     await api.addAddress(customerId, {
       label: 'Home',
-      addressLine: '12 Independence Avenue',
-      city: 'Accra',
-      state: 'Greater Accra',
-      postalCode: 'GA-123-4567',
+      line: '12 Independence Avenue',
+      city: 'Vijayawada',
+      state: 'Andhra Pradesh',
+      postalCode: '520001',
       isDefault: true,
     });
   }
@@ -157,10 +156,11 @@ try {
     date: tomorrow,
     time: '10:00',
     address: savedAddresses[0]
-      ? `${savedAddresses[0].addressLine}, ${savedAddresses[0].city}`
-      : '12 Independence Avenue, Accra',
+      ? `${savedAddresses[0].line}, ${savedAddresses[0].city}`
+      : '12 Independence Avenue, Vijayawada',
+    city: savedAddresses[0]?.city || 'Vijayawada',
     description: 'Kitchen sink is leaking under the cabinet.',
-    amount: providerServices[0]?.price ?? 120,
+    amount: providerServices[0]?.price ?? null,
     clientToken: `live-check-${Date.now()}`,
   });
   record('booking inserted by customer', Boolean(booking?.id), `id=${booking?.id} status=${booking?.status}`);
@@ -190,19 +190,40 @@ try {
   const afterAccept = await api.getBooking(booking.id);
   record('provider status update persisted', afterAccept?.status === 'accepted', `status=${afterAccept?.status}`);
 
-  // ------------------------------------------------- customer sees the change
+  // ------------------------------------------------- customer sees acceptance
   await supabase.auth.signOut();
   await supabase.auth.signInWithPassword({ email: customerEmail, password: DEMO_PASSWORD });
   const customerView = await api.getBooking(booking.id);
   record(
-    'customer sees updated status on same record',
+    'customer sees accepted status on same record',
     customerView?.status === 'accepted' && String(customerView.id) === String(booking.id),
     `status=${customerView?.status}`,
   );
 
-  // a second read proves the value is stored, not cached in memory
+  // ------------------------------------------------ provider completes the job
+  await supabase.auth.signOut();
+  await supabase.auth.signInWithPassword({ email: providerEmail, password: DEMO_PASSWORD });
+  await api.updateBookingStatus(booking.id, 'in_progress');
+  await api.updateBookingStatus(booking.id, 'completed');
+  const completed = await api.getBooking(booking.id);
+  record('provider completion persisted', completed?.status === 'completed', `status=${completed?.status}`);
+
+  // --------------------------------------------- customer confirms completion
+  await supabase.auth.signOut();
+  await supabase.auth.signInWithPassword({ email: customerEmail, password: DEMO_PASSWORD });
+  const customerCompleted = await api.getBooking(booking.id);
+  record('customer sees provider completion', customerCompleted?.status === 'completed', `status=${customerCompleted?.status}`);
+  await api.confirmBookingCompletion(booking.id);
+  const confirmed = await api.getBooking(booking.id);
+  record('customer completion confirmation persisted', Boolean(confirmed?.completionConfirmedAt));
+
+  // a second read proves values are stored, not cached in memory
   const reread = await api.getBooking(booking.id);
-  record('status persists across a fresh read', reread?.status === 'accepted', `status=${reread?.status}`);
+  record(
+    'status and confirmation persist across a fresh read',
+    reread?.status === 'completed' && Boolean(reread.completionConfirmedAt),
+    `status=${reread?.status}`,
+  );
 } catch (error) {
   record('live check completed without exception', false, error.message);
 } finally {

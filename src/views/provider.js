@@ -3,11 +3,10 @@ import {
   loadProviderDirectory,
   listProviderServices,
   listProviderSkills,
-  addProviderService,
-  removeProviderService,
   addProviderSkill,
   removeProviderSkill,
   updateProviderProfile,
+  createProviderProfile,
   setProviderAvailability,
   updateProfile,
   listBookingsFor,
@@ -441,31 +440,13 @@ export async function renderServices(ctx) {
                         <span class="title">${esc(service.title)}</span>
                         <span class="sub tiny truncate">${esc(service.description || 'No description')}</span>
                       </span>
-                      <b class="tiny">${esc(formatMoney(service.price))}</b>
-                      <button class="btn danger sm" data-remove-service="${esc(service.id)}">${icon('delete')}</button>
+                      <b class="tiny">${esc(formatMoney(service.price))}${service.priceUnit ? ` / ${esc(service.priceUnit)}` : ''}</b>
                     </div>`,
                   )
                   .join('')}</div>`
-              : '<p class="tiny muted mb-0">No services listed yet. Add your first service below.</p>'
+              : '<p class="tiny muted mb-0">No catalogue services match your categories yet. Add a category under Skills to see matching services.</p>'
           }
-          <form id="service-form" class="mt-2" novalidate>
-            <div id="service-error"></div>
-            <div class="field">
-              <label for="title">Service title</label>
-              <input class="input" id="title" name="title" placeholder="e.g. Leak repair" required />
-            </div>
-            <div class="form-row">
-              <div class="field">
-                <label for="price">Price</label>
-                <input class="input" id="price" name="price" type="number" min="0" step="0.01" placeholder="45" />
-              </div>
-              <div class="field">
-                <label for="description">Short description</label>
-                <input class="input" id="description" name="description" placeholder="What is included" />
-              </div>
-            </div>
-            <button class="btn primary" type="submit" data-submit>${icon('add')} Add service</button>
-          </form>
+          <p class="tiny faint mt-2 mb-0">These are shared services from the platform catalogue. The live database does not support providers creating or deleting catalogue entries.</p>
         </section>
 
         <aside class="card">
@@ -495,24 +476,6 @@ export async function renderServices(ctx) {
       root.querySelector('[data-action="reload"]')?.addEventListener('click', () => ctx.refresh());
 
       root.addEventListener('click', async (event) => {
-        const removeService = event.target.closest('[data-remove-service]');
-        if (removeService) {
-          const confirmed = await confirmDialog({
-            title: 'Remove this service?',
-            message: 'Existing bookings keep their details. Customers will no longer see this service.',
-            confirmText: 'Remove',
-            danger: true,
-          });
-          if (!confirmed) return;
-          try {
-            await removeProviderService(removeService.dataset.removeService);
-            toast('Service removed.');
-            ctx.refresh();
-          } catch (error) {
-            toast(friendlyError(error), 'error');
-          }
-          return;
-        }
         const removeSkill = event.target.closest('[data-remove-skill]');
         if (removeSkill) {
           try {
@@ -522,32 +485,6 @@ export async function renderServices(ctx) {
           } catch (error) {
             toast(friendlyError(error), 'error');
           }
-        }
-      });
-
-      const serviceForm = root.querySelector('#service-form');
-      serviceForm.addEventListener('submit', async (event) => {
-        event.preventDefault();
-        const errorBox = root.querySelector('#service-error');
-        errorBox.innerHTML = '';
-        const title = serviceForm.title.value.trim();
-        if (!title) {
-          errorBox.innerHTML = alertBox('error', 'Enter a service title.');
-          return;
-        }
-        const button = serviceForm.querySelector('[data-submit]');
-        setBusy(button, true, 'Adding…');
-        try {
-          await addProviderService(provider.id, {
-            title,
-            price: serviceForm.price.value,
-            description: serviceForm.description.value.trim(),
-          });
-          toast('Service added.');
-          ctx.refresh();
-        } catch (error) {
-          errorBox.innerHTML = alertBox('error', friendlyError(error));
-          setBusy(button, false);
         }
       });
 
@@ -625,24 +562,12 @@ export async function renderProfile(ctx) {
               <input class="input" id="city" name="city" value="${esc(provider?.city || '')}" />
             </div>
           </div>
-          <div class="form-row">
-            <div class="field">
-              <label for="yearsExperience">Years of experience</label>
-              <input class="input" id="yearsExperience" name="yearsExperience" type="number" min="0" max="60"
-                value="${esc(provider?.yearsExperience ?? '')}" />
-            </div>
-            <div class="field">
-              <label for="hourlyRate">Hourly rate</label>
-              <input class="input" id="hourlyRate" name="hourlyRate" type="number" min="0" step="0.01"
-                value="${esc(provider?.hourlyRate ?? '')}" />
-            </div>
-          </div>
           <div class="field">
-            <label for="bio">About your service</label>
-            <textarea class="input" id="bio" name="bio" placeholder="Describe your experience and what you offer">${esc(
-              provider?.bio || '',
-            )}</textarea>
+            <label for="yearsExperience">Years of experience</label>
+            <input class="input" id="yearsExperience" name="yearsExperience" type="number" min="0" max="60"
+              value="${esc(provider?.yearsExperience ?? '')}" />
           </div>
+          <p class="tiny faint">The connected provider_profiles table stores business name, city, experience and availability. Service prices and descriptions come from the shared catalogue.</p>
           <button class="btn primary" type="submit" data-submit>${icon('save')} Save provider profile</button>
         </form>
 
@@ -702,14 +627,12 @@ export async function renderProfile(ctx) {
             service_category_id: form.categoryId.value || null,
             city: form.city.value.trim(),
             years_experience: form.yearsExperience.value === '' ? null : Number(form.yearsExperience.value),
-            hourly_rate: form.hourlyRate.value === '' ? null : Number(form.hourlyRate.value),
-            bio: form.bio.value.trim(),
+            experience_years: form.yearsExperience.value === '' ? 0 : Number(form.yearsExperience.value),
           };
 
           if (provider) {
             await updateProviderProfile(provider.id, payload);
           } else {
-            const { createProviderProfile } = await import('../lib/api.js');
             await createProviderProfile({
               userId: userId(ctx),
               businessName,
@@ -719,6 +642,14 @@ export async function renderProfile(ctx) {
               hourlyRate: form.hourlyRate.value,
               bio: form.bio.value.trim(),
             });
+          }
+
+          const selectedCategory = categories.find((category) => String(category.id) === String(form.categoryId.value));
+          if (selectedCategory) {
+            const linkedSkills = await listProviderSkills(userId(ctx));
+            if (!linkedSkills.some((skill) => String(skill.categoryId) === String(selectedCategory.id))) {
+              await addProviderSkill(userId(ctx), selectedCategory.name);
+            }
           }
 
           toast('Provider profile saved.');

@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildBookingPayload } from '../src/lib/api.js';
-import { normalizeBookingType, BOOKING_TYPES } from '../src/lib/rows.js';
+import { normalizeBookingType, BOOKING_TYPES, normalizeBooking } from '../src/lib/rows.js';
 
 const input = {
   customerId: 'cust-1',
@@ -15,6 +15,8 @@ const input = {
   date: '2026-11-25',
   time: '10:30',
   address: '12 Main Rd, Durban',
+  city: 'Durban',
+  amount: 125,
   description: 'Kitchen sink leaks under the cabinet.',
 };
 
@@ -63,6 +65,9 @@ test('the rest of the booking still reaches Supabase unchanged', () => {
   assert.equal(payload.customer_id, 'cust-1');
   assert.equal(payload.provider_id, undefined, 'provider_id is added per variant');
   assert.equal(payload.service_address, '12 Main Rd, Durban');
+  assert.equal(payload.city, 'Durban');
+  assert.equal(payload.category_id, 'cat-1');
+  assert.equal(payload.base_amount, 125);
   assert.equal(payload.status, 'pending');
   // No structured slot columns: the requested slot is preserved in the description.
   assert.match(payload.issue_description, /Requested: 2026-11-25 at 10:30/);
@@ -74,4 +79,26 @@ test('structured slot columns are used when the table has them', () => {
   assert.equal(payload.scheduled_time, '10:30');
   assert.equal(payload.booking_type, 'Regular');
   assert.doesNotMatch(payload.issue_description, /Requested:/);
+});
+
+test('normalizer recovers requested slot, city, amount and clean problem text from live booking row', () => {
+  const booking = normalizeBooking({
+    id: 'booking-1',
+    customer_id: 'cust-1',
+    provider_id: 'provider-1',
+    category_id: 'cat-1',
+    booking_type: 'Regular',
+    status: 'pending',
+    issue_description: 'Kitchen sink leaks under the cabinet.\n\nRequested: 2026-11-25 at 10:30',
+    service_address: '12 Main Rd, Durban',
+    city: 'Durban',
+    base_amount: 125,
+    customer_completion_confirmed_at: null,
+  });
+  assert.equal(booking.date, '2026-11-25');
+  assert.equal(booking.time, '10:30');
+  assert.equal(booking.city, 'Durban');
+  assert.equal(booking.amount, 125);
+  assert.equal(booking.description, 'Kitchen sink leaks under the cabinet.');
+  assert.equal(booking.completionConfirmedAt, '');
 });

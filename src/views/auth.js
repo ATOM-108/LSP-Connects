@@ -182,14 +182,7 @@ export function renderRegister(ctx) {
                         <input class="input" id="yearsExperience" name="yearsExperience" type="number" min="0" max="60" placeholder="e.g. 5" />
                       </div>
                     </div>
-                    <div class="field">
-                      <label for="hourlyRate">Hourly rate (optional)</label>
-                      <input class="input" id="hourlyRate" name="hourlyRate" type="number" min="0" step="0.01" placeholder="e.g. 25" />
-                    </div>
-                    <div class="field mb-0">
-                      <label for="bio">Short bio</label>
-                      <textarea class="input" id="bio" name="bio" placeholder="Describe the services you offer and the areas you cover."></textarea>
-                    </div>
+                    <p class="tiny faint mb-0">You can add skills and service categories after registration. Service descriptions and prices are managed through the platform catalogue.</p>
                   </div>`
                 : ''
             }
@@ -252,6 +245,10 @@ export function renderRegister(ctx) {
           errorBox.innerHTML = alertBox('error', 'Choose a password with at least 6 characters.');
           return;
         }
+        if (isProvider && !form.categoryId?.value) {
+          errorBox.innerHTML = alertBox('error', 'Choose a service category before creating a provider account. If the list is empty, check the Supabase category data and connection.');
+          return;
+        }
 
         setBusy(button, true, 'Creating account…');
         try {
@@ -271,8 +268,6 @@ export function renderRegister(ctx) {
               categoryId: form.categoryId?.value || null,
               yearsExperience: form.yearsExperience?.value || null,
               city: values.city,
-              hourlyRate: form.hourlyRate?.value || null,
-              bio: form.bio?.value.trim() || '',
             });
           } else {
             result = await signUp(account);

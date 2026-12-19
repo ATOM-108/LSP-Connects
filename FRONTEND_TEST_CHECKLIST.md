@@ -1,12 +1,24 @@
-# Frontend smoke-test checklist
+# Frontend / real-account test status
 
-- [ ] Splash automatically opens Introduction, then Role Selection.
-- [ ] Customer: role → login/register → service → regular/quick request → review → tracking.
-- [ ] Customer: quotation review → payment/completion → review → bookings/profile/complaint.
-- [ ] Provider: login/register → verification → jobs → availability → execution → quotation → payment/completion → earnings/profile/reviews.
-- [ ] Admin: separate login → dashboard → users → services/rates → bookings → verification → complaints → settings.
-- [ ] All forms show native required-field validation.
-- [ ] All controls respond; demo changes persist in localStorage.
-- [ ] Check widths at 1440px, 1024px, 768px, and 390px.
+The static files under `public/screens/` are design references. Playwright checks
+all 35 reference assets for loading and selected static form/navigation affordances;
+those checks do not prove that the screens are connected to the real app.
+`tests/app.spec.js` covers the SPA shell, role-specific login screens, provider route
+guarding, and pre-submit validation using empty mocked REST reads (no demo accounts
+or production writes).
 
-Note: This is a frontend demo. Authentication, payment, provider verification, notifications, and admin operations are simulated until backend integration.
+## Local checks
+
+- [x] `npm run build`
+- [x] `npm test` (unit tests)
+- [x] `npm run test:e2e` (Playwright against npm-distributed Chromium)
+- [ ] Customer/provider/admin real-account login/logout and session persistence
+- [ ] Real customer → provider → customer booking/status/completion-confirmation flow
+- [ ] Verify separate sessions see updates through Realtime/polling
+- [ ] Admin provider approval after the prepared DB migration is approved/applied
+- [ ] Responsive visual review at 1440, 1024, 768, and 390 px
+
+See `REAL_ACCOUNT_TESTING.md` for Supabase configuration and blockers, and
+`FUNCTIONAL_COVERAGE.md` for all 35 screens and missing feature work. The live
+Supabase URL/key are not committed; use a public key only. The live check script
+writes real data and requires explicit approval before execution.
