@@ -3,7 +3,7 @@
 // ("Regular" or "Quick Service") instead of omitting it or hardcoding one value.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildBookingPayload } from '../src/lib/api.js';
+import { buildBookingPayload, createClientToken } from '../src/lib/api.js';
 import { normalizeBookingType, BOOKING_TYPES, normalizeBooking } from '../src/lib/rows.js';
 
 const input = {
@@ -19,6 +19,10 @@ const input = {
   amount: 125,
   description: 'Kitchen sink leaks under the cabinet.',
 };
+
+test('booking client tokens are UUIDs suitable for the live booking primary key', () => {
+  assert.match(createClientToken(), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+});
 
 test('regular booking sends booking_type "Regular"', () => {
   const payload = buildBookingPayload({ ...input, bookingType: 'Regular' }, { clientToken: 't1' });
@@ -71,6 +75,13 @@ test('the rest of the booking still reaches Supabase unchanged', () => {
   assert.equal(payload.status, 'pending');
   // No structured slot columns: the requested slot is preserved in the description.
   assert.match(payload.issue_description, /Requested: 2026-11-25 at 10:30/);
+});
+
+test('the form token is reused as the booking UUID/idempotency key', () => {
+  const token = '59a82e1d-4f13-46e4-9b44-d5d0d687bc2a';
+  const payload = buildBookingPayload({ ...input, clientToken: token }, { clientToken: token });
+  assert.equal(payload.id, token);
+  assert.equal(payload.client_token, token);
 });
 
 test('structured slot columns are used when the table has them', () => {

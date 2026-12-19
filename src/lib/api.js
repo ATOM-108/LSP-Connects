@@ -87,7 +87,14 @@ export async function insertRow(table, payload) {
     const { data, error } = await client().from(table).insert(body).select();
     if (!error) {
       const rows = Array.isArray(data) ? data : data ? [data] : [];
-      return rows[0] || body;
+      if (rows[0]) return rows[0];
+      // An INSERT without a returned row is not safe to present as success: RLS
+      // or grants may have allowed the write but blocked read-back. In particular,
+      // bookings must not navigate to a local-looking body that was never read.
+      throw new DataError(table, {
+        message: `The ${table} insert returned no row. Check the table's SELECT policy and retry after verifying the saved record.`,
+        code: 'LSP_NO_RETURNED_ROW',
+      });
     }
     const column = missingColumn(error);
     if (column && Object.prototype.hasOwnProperty.call(body, column)) {
@@ -98,7 +105,6 @@ export async function insertRow(table, payload) {
       delete body.id;
       continue;
     }
-    if (error.code === 'PGRST116') return body;
     if (isPermission(error) && body.id) {
       // Insert may have succeeded while the read-back was denied.
       const existing = await fetchAll(table).catch(() => []);
@@ -198,10 +204,16 @@ export async function ensureProfile({ id, email, role, fullName, phone, city }) 
     if (isDuplicate(error)) {
       try {
         const row = await updateRow('profiles', id, payload);
-        return normalizeProfile(row || payload);
+        if (row) return normalizeProfile(row);
+        const persisted = await getProfile(id);
+        if (persisted) return persisted;
+        throw new DataError('profiles', {
+          message: 'The profile already exists but could not be read back. Check the signed-in user’s SELECT policy.',
+          code: 'LSP_NO_RETURNED_ROW',
+        });
       } catch (updateError) {
         console.warn('[LSP] profile update after duplicate failed:', updateError.message);
-        return null;
+        throw updateError;
       }
     }
     if (isPermission(error)) {
@@ -472,17 +484,23 @@ export async function getBooking(bookingId) {
   return normalizeBooking(rows.find((row) => String(row.id) === String(bookingId)) || null);
 }
 
-function randomToken() {
-  return typeof crypto !== 'undefined' && crypto.randomUUID
-    ? crypto.randomUUID()
-    : `token-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+export function createClientToken() {
+  const cryptoApi = globalThis.crypto;
+  if (cryptoApi?.randomUUID) return cryptoApi.randomUUID();
+  const bytes = new Uint8Array(16);
+  if (cryptoApi?.getRandomValues) cryptoApi.getRandomValues(bytes);
+  else for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 // Pure builder so the exact insert payload can be checked without a database.
 // The existing bookings table stores the problem in `issue_description`. When it
 // has no date/time columns the requested slot is kept in that text so nothing the
 // customer entered is ever lost.
-export function buildBookingPayload(input, { hasSchedule = false, clientToken = randomToken() } = {}) {
+export function buildBookingPayload(input, { hasSchedule = false, clientToken = createClientToken() } = {}) {
   const requestedSlot = [input.date, input.time].filter(Boolean).join(' at ');
   const descriptionText = [input.description, hasSchedule || !requestedSlot ? '' : `Requested: ${requestedSlot}`]
     .filter(Boolean)
@@ -517,7 +535,9 @@ export function buildBookingPayload(input, { hasSchedule = false, clientToken = 
 }
 
 export async function createBooking(input) {
-  const clientToken = randomToken();
+  // The UI keeps this token stable for a form instance. The live schema's UUID
+  // primary key makes a retry idempotent even though it has no client_token column.
+  const clientToken = input.clientToken || createClientToken();
   const hasSchedule = await supportsBookingSchedule();
   const base = buildBookingPayload(input, { hasSchedule, clientToken });
 
@@ -534,6 +554,21 @@ export async function createBooking(input) {
       return normalizeBooking(row);
     } catch (error) {
       lastError = error;
+      if (isDuplicate(error)) {
+        // A retry after a network timeout can collide with the first committed
+        // UUID. Return that persisted booking only if it belongs to the same
+        // customer and chosen provider; never turn an unrelated collision into
+        // a success response.
+        const existing = await getBooking(clientToken).catch(() => null);
+        const expectedProviderIds = [input.providerUserId, input.providerProfileId].filter(Boolean).map(String);
+        if (
+          existing &&
+          String(existing.customerId) === String(input.customerId) &&
+          expectedProviderIds.includes(String(existing.providerId))
+        ) {
+          return existing;
+        }
+      }
       if (!isForeignKey(error)) throw error;
     }
   }

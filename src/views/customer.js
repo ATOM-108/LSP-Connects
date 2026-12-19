@@ -10,6 +10,7 @@ import {
   listBookingsFor,
   getBooking,
   createBooking,
+  createClientToken,
   updateBookingStatus,
   confirmBookingCompletion,
 } from '../lib/api.js';
@@ -556,6 +557,9 @@ export async function renderBookingForm(ctx) {
       const customField = root.querySelector('#custom-address-field');
       const customAddress = form.customAddress;
       const dateInput = form.date;
+      // Reuse the same UUID if a failed request is retried from this form; the
+      // database primary key then prevents duplicate jobs after uncertain timeouts.
+      const clientToken = createClientToken();
       const syncBookingType = () => {
         const quick = normalizeBookingType(form.bookingType.value) === 'Quick Service';
         dateInput.max = quick ? today : '';
@@ -630,6 +634,7 @@ export async function renderBookingForm(ctx) {
             description,
             bookingType,
             amount: selectedService?.price ?? null,
+            clientToken,
           });
 
           if (!booking?.id) throw new Error('The booking was not created. Please try again.');
